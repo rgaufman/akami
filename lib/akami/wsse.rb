@@ -184,9 +184,16 @@ module Akami
       (0...100).map { ("a".."z").to_a[rand(26)] }.join
     end
 
-    # Returns a WSSE timestamp.
+    # Returns a WSSE timestamp. Honours an explicitly configured +created_at+
+    # so the UsernameToken's wsu:Created element and the PasswordDigest are
+    # generated for that instant rather than the local clock. This is required
+    # to authenticate against SOAP endpoints whose clock is skewed relative to
+    # the client (e.g. IP cameras with a drifting RTC): the server validates
+    # the digest against the Created value, so both must reflect the server's
+    # time, not ours. Falls back to Time.now when no created_at is set, so
+    # existing behaviour is unchanged.
     def timestamp
-      @timestamp ||= Time.now.utc.xmlschema
+      @timestamp ||= (created_at || Time.now).utc.xmlschema
     end
 
     # Returns a new number with every call.

@@ -192,6 +192,40 @@ describe Akami do
       end
     end
 
+    context "with credentials, digest auth, and #created_at set" do
+      # Regression: the UsernameToken's wsu:Created and the PasswordDigest must
+      # honour an explicitly configured created_at, so a token can be generated
+      # for a clock-skewed server's time (the server validates the digest
+      # against Created). Previously #timestamp hardcoded Time.now, so created_at
+      # only affected the separate wsu:Timestamp header and digest auth against a
+      # skewed server always failed.
+      let(:created_at) { Time.utc(2030, 1, 2, 3, 4, 5) }
+
+      before do
+        wsse.credentials "username", "password", :digest
+        wsse.created_at = created_at
+      end
+
+      it "uses created_at for the UsernameToken wsu:Created, not Time.now" do
+        Timecop.freeze(Time.utc(2000, 1, 1)) do
+          created = wsse.to_xml.scan(%r{<wsu:Created>([^<]+)</wsu:Created>}).flatten.uniq
+          expect(created).to eq([created_at.utc.xmlschema])
+        end
+      end
+
+      it "computes the PasswordDigest against created_at, not Time.now" do
+        Timecop.freeze(Time.utc(2000, 1, 1)) do
+          xml = Nokogiri::XML(wsse.to_xml)
+          xml.remove_namespaces!
+          nonce = Base64.decode64(xml.xpath('//Nonce').first.content)
+          created = xml.xpath('//Created').first.content
+          password_hash = Base64.decode64(xml.xpath('//Password').first.content)
+          expect(created).to eq(created_at.utc.xmlschema)
+          expect(password_hash).to eq(Digest::SHA1.digest(nonce + created_at.utc.xmlschema + "password"))
+        end
+      end
+    end
+
     context "with a signature" do
       let(:valid_signature) { fixture('akami/wsse/verify_signature/valid.xml') }
       let(:cert_path) { File.join(Bundler.root, 'spec', 'fixtures', 'akami', 'wsse', 'signature', 'cert.pem' ) }
